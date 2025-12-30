@@ -10,47 +10,36 @@ defmodule Server do
     Supervisor.start_link([{Task, fn -> Server.listen() end}], strategy: :one_for_one)
   end
 
-  def extract_request(data) do
-    case data do
-      "" ->
-        nil
-
-      nil ->
-        nil
-
-      _ ->
-        [header | body] = String.split(data, "\r\n\r\n", parts: 2)
-        [request_line | headers] = String.split(header, "\r\n")
-        [method, path, _version] = String.split(request_line, " ")
-
-        %Request{
-          method: method,
-          path: path,
-          headers: headers,
-          body: body
-        }
-    end
-  end
-
   def accept(socket) do
     {:ok, client} = :gen_tcp.accept(socket)
 
     case :gen_tcp.recv(client, 0) do
       {:ok, data} ->
-        case extract_request(data) do
-          %Request{method: "GET", path: "/"} ->
+        case Request.to_request(data) do
+          {:ok, %Request{method: "GET", path: "/"}} ->
             :gen_tcp.send(
               client,
-              to_string(%Response{
+              Response.response_string(%Response{
                 status_code: 200,
                 reason: "OK"
               })
             )
 
-          %Request{method: "GET", path: _other} ->
+          {:ok, %Request{method: "GET", path: "/echo/" <> content}} ->
             :gen_tcp.send(
               client,
-              to_string(%Response{
+              Response.response_string(%Response{
+                status_code: 200,
+                headers: %{"Content-Type" => "text/plain"},
+                reason: "OK",
+                body: content
+              })
+            )
+
+          {:ok, %Request{method: "GET", path: _other}} ->
+            :gen_tcp.send(
+              client,
+              Response.response_string(%Response{
                 status_code: 404,
                 reason: "Not Found"
               })
