@@ -1,5 +1,13 @@
+defmodule Request do
+  defstruct [:method, path: "/", headers: %{}, body: ""]
+end
+
 defmodule Server do
   use Application
+  alias Request
+
+  # Constants
+  defp port, do: 4221
 
   def start(_type, _args) do
     Supervisor.start_link([{Task, fn -> Server.listen() end}], strategy: :one_for_one)
@@ -12,16 +20,55 @@ defmodule Server do
     end
   end
 
-  def build_headers(_headers) do
-    "\r\n"
+  def build_response(code, message \\ "") do
+    "#{build_status_line(code, message)}\r\n"
   end
 
-  def build_response() do
-    "#{build_status_line(200, "OK")}" <> build_headers([])
+  def extract_request(data) do
+    case data do
+      "" ->
+        nil
+
+      nil ->
+        nil
+
+      _ ->
+        [header | body] = String.split(data, "\r\n\r\n", parts: 2)
+        [request_line | headers] = String.split(header, "\r\n")
+        [method, path, _version] = String.split(request_line, " ")
+
+        %Request{
+          method: method,
+          path: path,
+          headers: headers,
+          body: body
+        }
+    end
   end
 
-  def process_request(client) do
-    :gen_tcp.send(client, build_response())
+  def accept(socket) do
+    {:ok, client} = :gen_tcp.accept(socket)
+
+    case :gen_tcp.recv(client, 0) do
+      {:ok, data} ->
+        case extract_request(data) do
+          %Request{method: "GET", path: "/"} ->
+            :gen_tcp.send(client, build_response(200, "OK"))
+
+          %Request{method: "GET", path: _other} ->
+            :gen_tcp.send(client, build_response(404, "Not Found"))
+
+          _ ->
+            # Do nothing when no packet is received
+            :ok
+        end
+
+      _ ->
+        :ok
+    end
+
+    :gen_tcp.close(client)
+    accept(socket)
   end
 
   def listen() do
@@ -30,10 +77,8 @@ defmodule Server do
 
     # Since the tester restarts your program quite often, setting SO_REUSEADDR
     # ensures that we don't run into 'Address already in use' errors
-    {:ok, socket} = :gen_tcp.listen(4221, [:binary, active: false, reuseaddr: true])
-    {:ok, client} = :gen_tcp.accept(socket)
-
-    process_request(client)
+    {:ok, socket} = :gen_tcp.listen(port(), [:binary, active: false, reuseaddr: true])
+    accept(socket)
   end
 end
 
