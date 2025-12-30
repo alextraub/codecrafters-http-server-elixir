@@ -1,27 +1,13 @@
-defmodule Request do
-  defstruct [:method, path: "/", headers: %{}, body: ""]
-end
-
 defmodule Server do
   use Application
   alias Request
+  alias Response
 
   # Constants
   defp port, do: 4221
 
   def start(_type, _args) do
     Supervisor.start_link([{Task, fn -> Server.listen() end}], strategy: :one_for_one)
-  end
-
-  def build_status_line(code, message \\ "") do
-    case message do
-      "" -> "HTTP/1.1 #{code}\r\n"
-      _ -> "HTTP/1.1 #{code} #{message}\r\n"
-    end
-  end
-
-  def build_response(code, message \\ "") do
-    "#{build_status_line(code, message)}\r\n"
   end
 
   def extract_request(data) do
@@ -53,10 +39,22 @@ defmodule Server do
       {:ok, data} ->
         case extract_request(data) do
           %Request{method: "GET", path: "/"} ->
-            :gen_tcp.send(client, build_response(200, "OK"))
+            :gen_tcp.send(
+              client,
+              to_string(%Response{
+                status_code: 200,
+                reason: "OK"
+              })
+            )
 
           %Request{method: "GET", path: _other} ->
-            :gen_tcp.send(client, build_response(404, "Not Found"))
+            :gen_tcp.send(
+              client,
+              to_string(%Response{
+                status_code: 404,
+                reason: "Not Found"
+              })
+            )
 
           _ ->
             # Do nothing when no packet is received
