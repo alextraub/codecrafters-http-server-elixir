@@ -1,6 +1,14 @@
 defmodule Request do
   defstruct [:method, path: "/", headers: %{}, params: %{}, body: ""]
 
+  @type t :: %__MODULE__{
+          method: atom() | nil,
+          path: String.t(),
+          headers: %{String.t() => String.t()},
+          params: %{atom() => String.t()},
+          body: String.t()
+        }
+
   def to_request(data) when data == nil do
     {:ok, nil}
   end

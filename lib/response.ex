@@ -1,6 +1,13 @@
 defmodule Response do
   defstruct [:status_code, :reason, :body, headers: %{}]
 
+  @type t :: %__MODULE__{
+          status_code: integer() | nil,
+          reason: String.t() | nil,
+          body: String.t() | binary() | nil,
+          headers: %{String.t() => String.t()}
+        }
+
   def response(%Response{} = response) do
     %Response{
       response

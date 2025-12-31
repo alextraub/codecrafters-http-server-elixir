@@ -16,11 +16,13 @@ defmodule Server do
 
     spawn(fn ->
       Router.handle_request(router, client)
+      :gen_tcp.close(client)
     end)
 
     accept(router, socket)
   end
 
+  @spec handle_get_file(Request.t()) :: Response.t()
   def handle_get_file(%Request{} = request) do
     ["--directory", base_path] = System.argv()
     file_path = Path.join([base_path, request.params[:file_path]])
@@ -78,36 +80,64 @@ defmodule Server do
     # Define routes
     routes =
       %Router{}
-      |> Router.add_route(:get, "/", fn _request ->
-        %Response{
-          status_code: 200,
-          reason: "OK"
-        }
-      end)
-      |> Router.add_route(:get, "/user-agent", fn request ->
-        %Response{
-          status_code: 200,
-          reason: "OK",
-          headers: %{"Content-Type" => "text/plain"},
-          body: Map.get(request.headers, "User-Agent", "none")
-        }
-      end)
-      |> Router.add_route(:get, "/echo/:value", fn request ->
-        %Response{
-          status_code: 200,
-          reason: "OK",
-          headers: %{"Content-Type" => "text/plain"},
-          body: Map.get(request.params, :value, "")
-        }
-      end)
-      |> Router.add_route(:get, "/files/:file_path", &Server.handle_get_file/1)
-      |> Router.add_route(:post, "/files/:file_path", &Server.handle_post_file/1)
-      |> Router.add_route(:get, "/:catch_all", fn _request ->
-        %Response{
-          status_code: 404,
-          reason: "Not Found"
-        }
-      end)
+      |> Router.add_route(
+        :get,
+        "/",
+        fn request ->
+          {request,
+           %Response{
+             status_code: 200,
+             reason: "OK"
+           }}
+        end
+      )
+      |> Router.add_route(
+        :get,
+        "/user-agent",
+        fn request ->
+          {request,
+           %Response{
+             status_code: 200,
+             reason: "OK",
+             headers: %{"Content-Type" => "text/plain"},
+             body: Map.get(request.headers, "User-Agent", "none")
+           }}
+        end
+      )
+      |> Router.add_route(
+        :get,
+        "/echo/:value",
+        fn request ->
+          {request,
+           %Response{
+             status_code: 200,
+             reason: "OK",
+             headers: %{"Content-Type" => "text/plain"},
+             body: Map.get(request.params, :value, "")
+           }}
+        end
+      )
+      |> Router.add_route(
+        :get,
+        "/files/:file_path",
+        fn request -> {request, Server.handle_get_file(request)} end
+      )
+      |> Router.add_route(
+        :post,
+        "/files/:file_path",
+        fn request -> {request, Server.handle_post_file(request)} end
+      )
+      |> Router.add_route(
+        :get,
+        "/:catch_all",
+        fn request ->
+          {request,
+           %Response{
+             status_code: 404,
+             reason: "Not Found"
+           }}
+        end
+      )
 
     accept(routes, socket)
   end

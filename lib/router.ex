@@ -1,11 +1,46 @@
 defmodule Router do
+  alias Request
+  alias Response
+
+  @type method :: :get | :post | :put | :delete
+  @type path_pattern :: String.t()
+  @type handler ::
+          (Request.t() -> {Request.t(), Response.t()})
+          | (Request.t(), Response.t() | nil -> {Request.t(), Response.t() | nil})
+  @type route_map :: %{path_pattern() => handler()}
+
+  @type t :: %__MODULE__{
+          get: route_map(),
+          post: route_map(),
+          put: route_map(),
+          delete: route_map()
+        }
+
   defstruct get: %{}, post: %{}, put: %{}, delete: %{}
 
+  @doc ~S"""
+  Adds a route with a handler to the router.
+
+  ## Parameters
+  - `router` - The router struct
+  - `method` - HTTP method (`:get`, `:post`, `:put`, `:delete`)
+  - `path` - URL path pattern (supports `:param` for dynamic segments)
+  - `handler` - Handler function (1-arity or 2-arity)
+
+  ## Examples
+
+      Router.add_route(router, :get, "/users/:id",
+        fn request ->
+          {request, %Response{status_code: 200, body: "User #{request.params.id}"}}
+        end
+      )
+
+  """
+  @spec add_route(t(), method(), path_pattern(), handler()) :: t()
   def add_route(%Router{} = router, method, path, handler)
       when is_atom(method)
       when is_binary(path)
-      # passes a request to the handler function
-      when is_function(handler, 1) do
+      when is_function(handler) do
     updated_routes =
       case method do
         :get -> Map.put(router.get, path, handler)
@@ -44,24 +79,40 @@ defmodule Router do
     end
   end
 
+  @doc """
+  Matches an incoming request to a registered route pattern.
+
+  Returns the handler and extracted URL parameters if a route matches,
+  or nil if no route matches. Exact path matches are prioritized over patterns with parameters.
+
+  ## Parameters
+  - `router` - The router struct
+  - `method` - HTTP method as an atom (`:get`, `:post`, etc.)
+  - `path` - Request path to match
+
+  ## Returns
+  - `{handler, params}` - Matched handler and extracted params map
+  - `nil` - No matching route found
+  """
+  @spec match_route(t(), method(), String.t()) :: {handler(), %{atom() => String.t()}} | nil
   def match_route(%Router{} = router, method, path)
       when is_atom(method)
       when is_binary(path) do
-    handlers = Map.get(router, method)
+    routes = Map.get(router, method)
 
-    if handlers == nil do
+    if routes == nil do
       nil
     else
       segments = String.split(path, "/", trim: true)
 
       # Sort routes: exact matches first, then patterns
-      sorted_handlers =
-        handlers
+      sorted_routes =
+        routes
         |> Enum.sort_by(fn {pattern, _handler} ->
           if String.contains?(pattern, ":"), do: 1, else: 0
         end)
 
-      Enum.find_value(sorted_handlers, fn {pattern, handler} ->
+      Enum.find_value(sorted_routes, fn {pattern, handler} ->
         pattern_segments = String.split(pattern, "/", trim: true)
 
         case match_segments(pattern_segments, segments, %{}) do
@@ -72,6 +123,17 @@ defmodule Router do
     end
   end
 
+  @doc """
+  Handles an incoming TCP client connection.
+
+  Receives the HTTP request, matches it to a route, executes the handler,
+  and sends the response back to the client.
+
+  ## Parameters
+  - `router` - The router struct with registered routes
+  - `client` - TCP client socket port
+  """
+  @spec handle_request(t(), port()) :: :ok
   def handle_request(%Router{} = router, client) when is_port(client) do
     case :gen_tcp.recv(client, 0) do
       {:ok, nil} ->
@@ -85,34 +147,14 @@ defmodule Router do
           {:ok, request} ->
             case match_route(router, request.method, request.path) do
               {handler, params} ->
-                response = handler.(%{request | params: params})
+                request_with_params = %{request | params: params}
 
-                use_gzip =
-                  Map.get(request.headers, "Accept-Encoding", "")
-                  |> String.split(",")
-                  |> Enum.map(&String.trim/1)
-                  |> Enum.member?("gzip")
+                # Execute handler
+                {_final_request, response} = Handler.execute(handler, request_with_params, nil)
 
-                updated_headers =
-                  case use_gzip do
-                    true -> Map.put(response.headers, "Content-Encoding", "gzip")
-                    false -> response.headers
-                  end
-
-                updated_body =
-                  case use_gzip do
-                    true -> :zlib.gzip(response.body || "")
-                    false -> response.body
-                  end
-
-                :gen_tcp.send(
-                  client,
-                  Response.response_string(%{
-                    response
-                    | body: updated_body,
-                      headers: updated_headers
-                  })
-                )
+                if response do
+                  :gen_tcp.send(client, Response.response_string(response))
+                end
 
               nil ->
                 :ok
