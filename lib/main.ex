@@ -14,9 +14,12 @@ defmodule Server do
   def accept(%Router{} = router, socket) when is_port(socket) do
     {:ok, client} = :gen_tcp.accept(socket)
 
-    Router.handle_request(router, client)
+    spawn(fn ->
+      Router.handle_request(router, client)
 
-    :gen_tcp.close(client)
+      :gen_tcp.close(client)
+    end)
+
     accept(router, socket)
   end
 

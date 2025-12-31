@@ -74,6 +74,9 @@ defmodule Router do
 
   def handle_request(%Router{} = router, client) when is_port(client) do
     case :gen_tcp.recv(client, 0) do
+      {:ok, nil} ->
+        :ok
+
       {:ok, data} ->
         case Request.to_request(data) do
           {:ok, nil} ->
