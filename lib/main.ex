@@ -23,6 +23,33 @@ defmodule Server do
     accept(router, socket)
   end
 
+  def handle_file(%Request{} = request) do
+    ["--directory", base_path] = System.argv()
+    file_path = Path.join([base_path, request.params[:file_path]])
+
+    case File.read(file_path) do
+      {:ok, content} ->
+        %Response{
+          status_code: 200,
+          reason: "OK",
+          headers: %{"Content-Type" => "application/octet-stream"},
+          body: content
+        }
+
+      {:error, :enoent} ->
+        %Response{
+          status_code: 404,
+          reason: "Not Found"
+        }
+
+      {:error, _reason} ->
+        %Response{
+          status_code: 500,
+          reason: "Internal Server Error"
+        }
+    end
+  end
+
   def listen() do
     # You can use print statements as follows for debugging, they'll be visible when running tests.
     IO.puts("Logs from your program will appear here!")
@@ -56,6 +83,7 @@ defmodule Server do
           body: Map.get(request.params, :value, "")
         }
       end)
+      |> Router.add_route(:get, "/files/:file_path", &Server.handle_file/1)
       |> Router.add_route(:get, "/:catch_all", fn _request ->
         %Response{
           status_code: 404,
