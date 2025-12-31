@@ -87,20 +87,31 @@ defmodule Router do
               {handler, params} ->
                 response = handler.(%{request | params: params})
 
+                use_gzip =
+                  Map.get(request.headers, "Accept-Encoding", "")
+                  |> String.split(",")
+                  |> Enum.map(&String.trim/1)
+                  |> Enum.member?("gzip")
+
                 updated_headers =
-                  if Map.get(request.headers, "Accept-Encoding", "")
-                     |> String.split(",")
-                     |> Enum.map(&String.trim/1)
-                     |> Enum.member?("gzip") do
-                    Map.put(response.headers, "Content-Encoding", "gzip")
-                  else
-                    response.headers
+                  case use_gzip do
+                    true -> Map.put(response.headers, "Content-Encoding", "gzip")
+                    false -> response.headers
+                  end
+
+                updated_body =
+                  case use_gzip do
+                    true -> :zlib.gzip(response.body || "")
+                    false -> response.body
                   end
 
                 :gen_tcp.send(
                   client,
-                  # TODO: handle compression based on request headers
-                  Response.response_string(%{response | headers: updated_headers})
+                  Response.response_string(%{
+                    response
+                    | body: updated_body,
+                      headers: updated_headers
+                  })
                 )
 
               nil ->
