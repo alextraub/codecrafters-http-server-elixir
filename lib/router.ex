@@ -87,9 +87,16 @@ defmodule Router do
               {handler, params} ->
                 response = handler.(%{request | params: params})
 
+                updated_headers =
+                  case Map.get(request.headers, "Accept-Encoding") do
+                    "gzip" -> Map.put(response.headers, "Content-Encoding", "gzip")
+                    _ -> response.headers
+                  end
+
                 :gen_tcp.send(
                   client,
-                  Response.response_string(response)
+                  # TODO: handle compression based on request headers
+                  Response.response_string(%{response | headers: updated_headers})
                 )
 
               nil ->
