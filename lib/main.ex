@@ -23,7 +23,7 @@ defmodule Server do
     accept(router, socket)
   end
 
-  def handle_file(%Request{} = request) do
+  def handle_get_file(%Request{} = request) do
     ["--directory", base_path] = System.argv()
     file_path = Path.join([base_path, request.params[:file_path]])
 
@@ -40,6 +40,25 @@ defmodule Server do
         %Response{
           status_code: 404,
           reason: "Not Found"
+        }
+
+      {:error, _reason} ->
+        %Response{
+          status_code: 500,
+          reason: "Internal Server Error"
+        }
+    end
+  end
+
+  def handle_post_file(%Request{} = request) do
+    ["--directory", base_path] = System.argv()
+    file_path = Path.join([base_path, request.params[:file_path]])
+
+    case File.write(file_path, request.body) do
+      :ok ->
+        %Response{
+          status_code: 201,
+          reason: "Created"
         }
 
       {:error, _reason} ->
@@ -83,7 +102,8 @@ defmodule Server do
           body: Map.get(request.params, :value, "")
         }
       end)
-      |> Router.add_route(:get, "/files/:file_path", &Server.handle_file/1)
+      |> Router.add_route(:get, "/files/:file_path", &Server.handle_get_file/1)
+      |> Router.add_route(:post, "/files/:file_path", &Server.handle_post_file/1)
       |> Router.add_route(:get, "/:catch_all", fn _request ->
         %Response{
           status_code: 404,
