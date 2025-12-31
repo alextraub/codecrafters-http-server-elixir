@@ -1,5 +1,5 @@
 defmodule Request do
-  defstruct [:method, path: "/", headers: %{}, body: ""]
+  defstruct [:method, path: "/", headers: %{}, params: %{}, body: ""]
 
   def to_request(data) when data == nil do
     {:ok, nil}
@@ -34,7 +34,7 @@ defmodule Request do
 
     {:ok,
      %Request{
-       method: method,
+       method: method |> String.downcase() |> String.to_atom(),
        path: path,
        headers: headers,
        body: to_string(body)

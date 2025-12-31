@@ -2,6 +2,7 @@ defmodule Server do
   use Application
   alias Request
   alias Response
+  alias Router
 
   # Constants
   defp port, do: 4221
@@ -10,52 +11,13 @@ defmodule Server do
     Supervisor.start_link([{Task, fn -> Server.listen() end}], strategy: :one_for_one)
   end
 
-  def accept(socket) do
+  def accept(%Router{} = router, socket) when is_port(socket) do
     {:ok, client} = :gen_tcp.accept(socket)
 
-    case :gen_tcp.recv(client, 0) do
-      {:ok, data} ->
-        case Request.to_request(data) do
-          {:ok, %Request{method: "GET", path: "/"}} ->
-            :gen_tcp.send(
-              client,
-              Response.response_string(%Response{
-                status_code: 200,
-                reason: "OK"
-              })
-            )
-
-          {:ok, %Request{method: "GET", path: "/echo/" <> content}} ->
-            :gen_tcp.send(
-              client,
-              Response.response_string(%Response{
-                status_code: 200,
-                headers: %{"Content-Type" => "text/plain"},
-                reason: "OK",
-                body: content
-              })
-            )
-
-          {:ok, %Request{method: "GET", path: _other}} ->
-            :gen_tcp.send(
-              client,
-              Response.response_string(%Response{
-                status_code: 404,
-                reason: "Not Found"
-              })
-            )
-
-          _ ->
-            # Do nothing when no packet is received
-            :ok
-        end
-
-      _ ->
-        :ok
-    end
+    Router.handle_request(router, client)
 
     :gen_tcp.close(client)
-    accept(socket)
+    accept(router, socket)
   end
 
   def listen() do
@@ -65,7 +27,32 @@ defmodule Server do
     # Since the tester restarts your program quite often, setting SO_REUSEADDR
     # ensures that we don't run into 'Address already in use' errors
     {:ok, socket} = :gen_tcp.listen(port(), [:binary, active: false, reuseaddr: true])
-    accept(socket)
+
+    # Define routes
+    routes =
+      %Router{}
+      |> Router.add_route(:get, "/", fn _request ->
+        %Response{
+          status_code: 200,
+          reason: "OK"
+        }
+      end)
+      |> Router.add_route(:get, "/echo/:value", fn request ->
+        %Response{
+          status_code: 200,
+          reason: "OK",
+          headers: %{"Content-Type" => "text/plain"},
+          body: Map.get(request.params, :value, "")
+        }
+      end)
+      |> Router.add_route(:get, "/:catch_all", fn _request ->
+        %Response{
+          status_code: 404,
+          reason: "Not Found"
+        }
+      end)
+
+    accept(routes, socket)
   end
 end
 
