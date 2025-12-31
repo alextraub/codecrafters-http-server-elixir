@@ -16,8 +16,6 @@ defmodule Server do
 
     spawn(fn ->
       Router.handle_request(router, client)
-
-      :gen_tcp.close(client)
     end)
 
     accept(router, socket)
