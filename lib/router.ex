@@ -88,9 +88,13 @@ defmodule Router do
                 response = handler.(%{request | params: params})
 
                 updated_headers =
-                  case Map.get(request.headers, "Accept-Encoding") do
-                    "gzip" -> Map.put(response.headers, "Content-Encoding", "gzip")
-                    _ -> response.headers
+                  if Map.get(request.headers, "Accept-Encoding", "")
+                     |> String.split(",")
+                     |> Enum.map(&String.trim/1)
+                     |> Enum.member?("gzip") do
+                    Map.put(response.headers, "Content-Encoding", "gzip")
+                  else
+                    response.headers
                   end
 
                 :gen_tcp.send(
