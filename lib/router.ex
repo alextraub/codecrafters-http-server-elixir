@@ -54,7 +54,14 @@ defmodule Router do
     else
       segments = String.split(path, "/", trim: true)
 
-      Enum.find_value(handlers, fn {pattern, handler} ->
+      # Sort routes: exact matches first, then patterns
+      sorted_handlers =
+        handlers
+        |> Enum.sort_by(fn {pattern, _handler} ->
+          if String.contains?(pattern, ":"), do: 1, else: 0
+        end)
+
+      Enum.find_value(sorted_handlers, fn {pattern, handler} ->
         pattern_segments = String.split(pattern, "/", trim: true)
 
         case match_segments(pattern_segments, segments, %{}) do

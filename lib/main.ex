@@ -37,6 +37,14 @@ defmodule Server do
           reason: "OK"
         }
       end)
+      |> Router.add_route(:get, "/user-agent", fn request ->
+        %Response{
+          status_code: 200,
+          reason: "OK",
+          headers: %{"Content-Type" => "text/plain"},
+          body: Map.get(request.headers, "User-Agent", "none")
+        }
+      end)
       |> Router.add_route(:get, "/echo/:value", fn request ->
         %Response{
           status_code: 200,
