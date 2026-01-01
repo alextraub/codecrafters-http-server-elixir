@@ -30,27 +30,45 @@ defmodule Http do
     listen(%{server | port: port})
   end
 
+  def accept(client, handlers) when is_port(client) when is_list(handlers) do
+    case Port.info(client) do
+      nil ->
+        :ok
+
+      _ ->
+        case recv(client) do
+          {:ok, %Request{} = request} ->
+            case Handler.execute(handlers, {request, %Response{}}) do
+              nil ->
+                :ok
+
+              {output_request, response} ->
+                sanitized_response =
+                  response |> Response.set_content_length()
+
+                :gen_tcp.send(client, "#{sanitized_response}")
+
+                if output_request.headers["Connection"] == "close" do
+                  # IO.puts("Closing connection as per 'Connection: close' header")
+                  :gen_tcp.close(client)
+                else
+                  accept(client, handlers)
+                end
+            end
+
+          _ ->
+            :ok
+        end
+    end
+  end
+
   defp accept(%Http{socket: socket, port: port, handlers: handlers} = server)
        when is_port(socket)
        when is_integer(port) and port > 0 do
     {:ok, client} = :gen_tcp.accept(socket)
 
     spawn(fn ->
-      case recv(client) do
-        {:ok, %Request{} = request} ->
-          case Handler.execute(handlers, {request, %Response{}}) do
-            nil ->
-              :ok
-
-            {_output_request, response} ->
-              sanitized_response =
-                response |> Response.set_content_length()
-
-              :gen_tcp.send(client, "#{sanitized_response}")
-          end
-      end
-
-      :gen_tcp.close(client)
+      accept(client, handlers)
     end)
 
     accept(server)
