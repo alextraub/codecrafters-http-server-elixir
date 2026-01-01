@@ -46,12 +46,16 @@ defmodule Http do
                 sanitized_response =
                   response |> Response.set_content_length()
 
-                :gen_tcp.send(client, "#{sanitized_response}")
+                send = fn r -> :gen_tcp.send(client, "#{r}") end
 
                 if output_request.headers["Connection"] == "close" do
-                  # IO.puts("Closing connection as per 'Connection: close' header")
+                  sanitized_response =
+                    Response.set_header(sanitized_response, "Connection", "close")
+
+                  send.(sanitized_response)
                   :gen_tcp.close(client)
                 else
+                  send.(sanitized_response)
                   accept(client, handlers)
                 end
             end
