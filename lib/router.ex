@@ -1,13 +1,11 @@
 defmodule Router do
   alias Request
   alias Response
+  alias Handler
 
   @type method :: :get | :post | :put | :delete
   @type path_pattern :: String.t()
-  @type handler ::
-          (Request.t() -> {Request.t(), Response.t()})
-          | (Request.t(), Response.t() | nil -> {Request.t(), Response.t() | nil})
-  @type route_map :: %{path_pattern() => handler()}
+  @type route_map :: %{path_pattern() => Handler.handler()}
 
   @type t :: %__MODULE__{
           get: route_map(),
@@ -36,7 +34,7 @@ defmodule Router do
       )
 
   """
-  @spec add_route(t(), method(), path_pattern(), handler()) :: t()
+  @spec add_route(t(), method(), path_pattern(), Handler.handler()) :: t()
   def add_route(%Router{} = router, method, path, handler)
       when is_atom(method)
       when is_binary(path)
@@ -94,7 +92,8 @@ defmodule Router do
   - `{handler, params}` - Matched handler and extracted params map
   - `nil` - No matching route found
   """
-  @spec match_route(t(), method(), String.t()) :: {handler(), %{atom() => String.t()}} | nil
+  @spec match_route(t(), method(), String.t()) ::
+          {Handler.handler(), %{atom() => String.t()}} | nil
   def match_route(%Router{} = router, method, path)
       when is_atom(method)
       when is_binary(path) do
@@ -123,46 +122,16 @@ defmodule Router do
     end
   end
 
-  @doc """
-  Handles an incoming TCP client connection.
+  def create_routing_middleware(%Router{} = router) do
+    fn {%Request{} = request, %Response{} = response} ->
+      case match_route(router, request.method, request.path) do
+        {handler, params} ->
+          request_with_params = %{request | params: params}
+          Handler.execute(handler, {request_with_params, response})
 
-  Receives the HTTP request, matches it to a route, executes the handler,
-  and sends the response back to the client.
-
-  ## Parameters
-  - `router` - The router struct with registered routes
-  - `client` - TCP client socket port
-  """
-  @spec handle_request(t(), port()) :: :ok
-  def handle_request(%Router{} = router, client) when is_port(client) do
-    case :gen_tcp.recv(client, 0) do
-      {:ok, nil} ->
-        :ok
-
-      {:ok, data} ->
-        case Request.to_request(data) do
-          {:ok, nil} ->
-            :ok
-
-          {:ok, request} ->
-            case match_route(router, request.method, request.path) do
-              {handler, params} ->
-                request_with_params = %{request | params: params}
-
-                # Execute handler
-                {_final_request, response} = Handler.execute(handler, request_with_params, nil)
-
-                if response do
-                  :gen_tcp.send(client, Response.response_string(response))
-                end
-
-              nil ->
-                :ok
-            end
-        end
-
-      _ ->
-        :ok
+        _ ->
+          nil
+      end
     end
   end
 end

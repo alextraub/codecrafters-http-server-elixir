@@ -8,21 +8,23 @@ defmodule Response do
           headers: %{String.t() => String.t()}
         }
 
-  def response(%Response{} = response) do
-    %Response{
+  def set_header(%Response{} = response, key, value)
+      when is_binary(key) do
+    %{
       response
-      | headers:
-          case response.body do
-            nil -> response.headers
-            _ -> Map.put(response.headers, "Content-Length", byte_size("#{response.body}"))
-          end
+      | headers: Map.put(response.headers, key, value)
     }
   end
 
-  def response_string(%Response{} = response) do
+  def set_content_length(%Response{body: body} = response) do
     response
-    |> response()
-    |> to_string()
+    |> set_header(
+      "Content-Length",
+      case body do
+        nil -> 0
+        _ -> byte_size("#{body}")
+      end
+    )
   end
 
   defimpl String.Chars, for: Response do
@@ -53,5 +55,9 @@ defmodule Response do
 
       "#{status_line}\r\n#{headers_string}\r\n#{body_line}"
     end
+  end
+
+  def content_type(%Response{} = response, type \\ "text/plain") do
+    response |> set_header("Content-Type", type)
   end
 end
